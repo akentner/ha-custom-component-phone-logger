@@ -26,6 +26,7 @@ from .fritz_callmonitor import FritzCallmonitor
 from .models import CallDirection, CallEvent, CallEventType
 from .pbx import PbxConfig, PbxStateManager
 from .phone_number import normalize
+from .resolvers import ResolverChain
 from .ws_api import async_setup as ws_api_async_setup
 
 _LOGGER = logging.getLogger(__name__)
@@ -59,6 +60,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         local_area_code=local_area_code,
     )
 
+    # Resolver chain (contacts → tellows → dasTelefonbuch)
+    resolver = ResolverChain(db=db, country_code=country_code)
+    await resolver.start()
+
     # Fritz Callmonitor
     callmonitor = FritzCallmonitor(host=fritz_host, port=fritz_port)
 
@@ -77,6 +82,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         # Update PBX line state FSM
         pbx.update_state(event)
 
+        # Resolve caller name (on RING/CALL events only to avoid redundant lookups)
+        resolved_name = None
+        if event.event_type in (CallEventType.RING, CallEventType.CALL) and event.number != "anonymous":
+            result = await resolver.resolve(event.number)
+            if result:
+                resolved_name = result.name
+
         # Log the event
         await db.log_call(event.number, event.direction.value, event.event_type.value, event.source)
 
@@ -94,6 +106,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
                 "called_number": event.called_number,
                 "connection_id": event.connection_id,
                 "trunk_id": event.trunk_id,
+                "resolved_name": resolved_name,
             },
         )
 
@@ -112,6 +125,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Cleanup on HA stop
     async def _async_stop(event: Event) -> None:
         await callmonitor.stop()
+        await resolver.stop()
         await db.close()
 
     entry.async_on_unload(

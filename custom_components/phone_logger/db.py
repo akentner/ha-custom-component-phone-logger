@@ -116,6 +116,39 @@ class Database:
             raise RuntimeError("Database not connected")
         return self._db
 
+    # --- Cache ---
+
+    async def get_cached(self, number: str, adapter: str) -> dict | None:
+        cursor = await self.db.execute(
+            "SELECT * FROM cache WHERE number = ? AND adapter = ?", (number, adapter)
+        )
+        row = await cursor.fetchone()
+        if not row:
+            return None
+        data = dict(row)
+        cached_at = datetime.fromisoformat(data["cached_at"]).replace(tzinfo=UTC)
+        if datetime.now(UTC) > cached_at + timedelta(days=data["ttl_days"]):
+            await self.delete_cache_entry(number, adapter)
+            return None
+        return json.loads(data["result_json"])
+
+    async def set_cached(self, number: str, adapter: str, result: dict, ttl_days: int = 7) -> None:
+        await self.db.execute(
+            "INSERT OR REPLACE INTO cache (number, adapter, result_json, cached_at, ttl_days) VALUES (?, ?, ?, ?, ?)",
+            (number, adapter, json.dumps(result), datetime.now(UTC).isoformat(), ttl_days),
+        )
+        await self.db.commit()
+
+    async def delete_cache_entry(self, number: str, adapter: str | None = None) -> bool:
+        if adapter:
+            cursor = await self.db.execute(
+                "DELETE FROM cache WHERE number = ? AND adapter = ?", (number, adapter)
+            )
+        else:
+            cursor = await self.db.execute("DELETE FROM cache WHERE number = ?", (number,))
+        await self.db.commit()
+        return cursor.rowcount > 0
+
     # --- Call Log ---
 
     async def log_call(
