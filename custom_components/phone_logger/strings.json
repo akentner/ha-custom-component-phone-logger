@@ -1,0 +1,29 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fritz!Box Callmonitor",
+        "description": "Connect to your Fritz!Box Callmonitor (enable with #96*5* on any phone).",
+        "data": {
+          "fritz_host": "Fritz!Box Host",
+          "fritz_port": "Callmonitor Port",
+          "country_code": "Country Code (without +)",
+          "local_area_code": "Local Area Code (without leading 0)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to Fritz!Box Callmonitor. Ensure port 1012 is enabled (#96*5*)."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "country_code": "Country Code",
+          "local_area_code": "Local Area Code"
+        }
+      }
+    }
+  }
+}
