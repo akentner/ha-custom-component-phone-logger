@@ -24,6 +24,7 @@ from .const import (
 from .db import Database
 from .fritz_callmonitor import FritzCallmonitor
 from .models import CallDirection, CallEvent, CallEventType
+from .pbx import PbxConfig, PbxStateManager
 from .phone_number import normalize
 from .ws_api import async_setup as ws_api_async_setup
 
@@ -51,6 +52,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     db = Database(db_path)
     await db.connect()
 
+    # PBX state manager (empty config for now — can be extended via options flow)
+    pbx = PbxStateManager(
+        config=PbxConfig(),
+        country_code=country_code,
+        local_area_code=local_area_code,
+    )
+
     # Fritz Callmonitor
     callmonitor = FritzCallmonitor(host=fritz_host, port=fritz_port)
 
@@ -62,6 +70,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         if event.called_number:
             event.called_number = normalize(event.called_number, country_code, local_area_code)
         event.number = normalize(event.number, country_code, local_area_code)
+
+        # Enrich with PBX info (device lookup, MSN resolution, internal detection)
+        event = pbx.enrich_event(event)
+
+        # Update PBX line state FSM
+        pbx.update_state(event)
 
         # Log the event
         await db.log_call(event.number, event.direction.value, event.event_type.value, event.source)
@@ -91,6 +105,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     # Store references for cleanup and WS API access
     hass.data[DOMAIN][entry.entry_id] = {
         ATTR_DB: db,
+        ATTR_PBX: pbx,
         ATTR_CALLMONITOR_TASK: task,
     }
 
